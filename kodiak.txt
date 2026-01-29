@@ -1,0 +1,2597 @@
+# Islands
+
+<figure><img src="https://584145091-files.gitbook.io/~/files/v0/b/gitbook-x-prod.appspot.com/o/spaces%2FOSwqNrRJ9Xh6jO57yoLm%2Fuploads%2FZFeYglmqyS9SI0ILLzF5%2Fimage.png?alt=media&#x26;token=2c21592c-04a5-4af2-9d3e-848c6397d291" alt=""><figcaption></figcaption></figure>
+
+Introduction to Automated Liquidity Management (ALM)
+
+Concentrated liquidity in Kodiak V3 pool offers significantly higher capital efficiency compared to traditional AMMs, but it comes with increased complexity in liquidity management. As liquidity providers need to actively manage their positions to maintain optimal ranges as prices move, Automated Liquidity Management (ALM) solutions become essential for efficient capital deployment.
+
+#### What are Kodiak Islands?
+
+Kodiak Islands are ERC20-wrapped Kodiak V3 positions that enable simplified liquidity provision through a fungible token interface. When users add liquidity to an Island, they receive Kodiak Island tokens representing their proportional ownership of the underlying Kodiak V3 position. These tokens can be freely transferred, traded, or redeemed for the underlying assets at any time.
+
+Key benefits:
+
+* Simplified liquidity provision through standard ERC20 interface
+* Liquidity is rebalanced to stay "in range" and balanced around "fair price" (for managed Islands)
+* Compatible with Berachain Proof-of-Liquidity, and eligible for BGT whitelisting
+* Fungible ERC-20 representation of Concentrated Liquidity positions
+* Automatic fee compounding
+* Rebalance using liquidity through-out Berachain, not just what's in the pool
+
+### Types of Kodiak Islands
+
+* **Kodiak Islands** - Kodiak Islands are deployed and permissioned by Kodiak Protocol and rebalanced by permissioned parties (manager) authorized by the Kodiak Protocol.  Each Island has a strategy designed to keep the Island "in range" around "fair price" in order to be compatible with Proof-of-Liquidity.  For each island, the strategy involves determining the "fair price" (with an off-chain, external oracle), a range around that price (determined based on the volatility of the underlying pool), and a rebalancing frequency.  Kodiak Islands charge a manager fee of 10% of LP fees generated; these are used to fund and cover all gas fees, infrastructure, R\&D, and other operational costs of "running the Island."
+* **Permissionless Islands** - Deployed by anyone, this enables anyone to create ERC-20 wrappers on a particular "fixed range" Kodiak V3 pool of their choice. For trust minimization, once the Island is deployed, the ranges cannot be adjusted. Permissionless Islands can be used to ERC-20 tokenize concentrated liquidity positions to assist with incentivization (Kodiak Farms or BGT), or to encourage pooled liquidity in a particular range. Permissionless Islands are also automatically whitelisted and discoverable in the Kodiak Frontend, along with analytics. Permissionless Islands charge a manager fee of 5% of LP fees generated, used to fund and cover all operational costs.
+# Smart Contract Reference
+
+## Overview
+
+Kodiak Islands are Automated Liquidity Managers that abstract away all the complexities of liquidity provisioning to a Kodiak v3 pool while also maximising the fee returns. Users can provide liquidity to their favourite Kodiak v3 pools and get fungible receipt ERC-20 tokens that represent their share of the liquidity provided by the island.
+
+## Core Architecture
+
+There are 3 main smart contracts that help create new islands one of them handles creation of new islands, the other is island itself and thirdly a router that helps with provisioning liquidity to these islands securely.
+
+### 1. Kodiak Island Factory
+
+The KodiakIslandFactory contract is responsible for deploying and managing instances of KodiakIsland vaults. This factory contract is designed to be non-upgradeable, and it deploys KodiakIsland vaults as ERC1967 minimal clones. Each factory maintains only one island implementation at a time and deploys clones of that implementation.
+
+### **2. Kodiak Island**
+
+Kodiak Islands are ERC20-wrapped Kodiak V3 positions that enable simplified liquidity provision through a fungible token interface. When users add liquidity to an Island, they receive Kodiak Island tokens representing their proportional ownership of the underlying Kodiak V3 position. These tokens can be freely transferred, traded, or redeemed for the underlying assets at any time. For more info visit the kodiakIslands section of documentation or the smart contract reference
+
+### **3. Island Router**
+
+The IslandRouter contract serves as a helper contract for users to easily provide liquidity to Kodiak Islands. It handles the complexities of depositing tokens, slippage protection, and token swaps when needed, while ensuring optimal liquidity provision.
+# Kodiak Island
+
+The Kodiak Island contracts provide a framework for creating and managing concentrated liquidity positions on Kodiak V3. They enable users to deposit tokens into a managed Kodiak V3 position, receiving shares in return. They allow managers to rebalance the position, collect fees, and adjust the position and management parameters. The contracts support minting, burning, rebalancing, and integration with external routers for complex strategies.
+
+## Adding/Removing Liquidity
+
+These functions are used to mint/burn island shares resulting in adding/removing liquidity from the island's underlying v3 pool position. It is highly recommended to use the [Island Router](https://app.gitbook.com/o/XDFALXDrtEzw6m888LZh/s/OSwqNrRJ9Xh6jO57yoLm/~/changes/39/developers/kodiak-islands/smart-contract-reference/kodiak-island-router) to add/remove liquidity as it handles slippage settings.
+
+#### Adding Liquidity
+
+```solidity
+function mint(
+    uint256 mintAmount,
+    address receiver
+) external returns (
+    uint256 amount0,
+    uint256 amount1,
+    uint128 liquidityMinted
+)
+```
+
+Mints new Island tokens by providing liquidity to the underlying Kodiak V3 position.
+
+* `mintAmount`: Number of Island tokens to mint
+* `receiver`: Address to receive the minted tokens
+* Returns amounts of token0/token1 used and liquidity added
+
+#### Removing Liquidity
+
+```solidity
+function burn(
+    uint256 burnAmount,
+    address receiver
+) external returns (
+    uint256 amount0,
+    uint256 amount1,
+    uint128 liquidityBurned
+)
+```
+
+Burns Island tokens to withdraw underlying assets.
+
+* `burnAmount`: Number of Island tokens to burn
+* `receiver`: Address to receive the underlying tokens
+* Returns amounts of token0/token1 received and liquidity removed
+
+#### Compounding collected fee
+
+```solidity
+function rebalance() external {}
+```
+
+Collects the fee earned by the island's position and reinvests as much of token0 and token1 into the position as possible after deducting the manager fee from the collected fee.
+
+## View Functions
+
+**Get Underlying Balances**
+
+```solidity
+function getUnderlyingBalances() external view returns (
+    uint256 amount0Current,
+    uint256 amount1Current
+)
+```
+
+Returns:
+
+* `amount0Current`: The total amounts of underlying tokens represented by the entire Island supply. This includes deployed liqudity (uni v3 pool tokens), any unclaimed earned fee, and any undeployed tokens
+* `amount1Current`: The total amounts of underlying tokens represented by the entire Island supply. This includes deployed liqudity (uni v3 pool tokens), any unclaimed earned fee, and any undeployed tokens resulting from fee imbalance
+
+**Get Mint Amounts**
+
+```solidity
+function getMintAmounts(
+    uint256 amount0Max,
+    uint256 amount1Max
+) external view returns (
+    uint256 amount0,
+    uint256 amount1,
+    uint256 mintAmount
+)
+```
+
+This function allows you to find the optimal deposit amounts for token0 and token1 in correct ratio to deposit maximally into the underlying island position Arguments:
+
+* `amount0Max`: Max amount of token0 the user is willing to deposit
+* `amount1Max`: Max amount of token1 the user is willing to deposit Returns:
+* `amount0`: The amount of token0 used from the max
+* `amount1`: The amount of token1 used from the max
+* `mintAmount`: The number of island tokens minted using amount0 and amount1
+
+**Get Underlying Balances At Price**
+
+```solidity
+function getUnderlyingBalancesAtPrice(
+    uint160 sqrtRatioX96
+) external view returns (
+    uint256 amount0Current,
+    uint256 amount1Current
+)
+```
+
+This function calculates the underlying token balances at a specific price point Arguments:
+
+* `sqrtRatioX96`: The sqrt price to calculate balances at, in Q96 format Returns:
+* `amount0Current`: Amount of token0 at the specified price
+* `amount1Current`: Amount of token1 at the specified price
+
+**Get Position ID**
+
+```solidity
+function getPositionID() external view returns (bytes32 positionID)
+```
+
+Returns the unique identifier for the current Kodiak V3 position Returns:
+
+* `positionID`: Keccak256 hash of packed (island address, lowerTick, upperTick)
+
+**Get Token0**
+
+```solidity
+function token0() external view returns (IERC20)
+```
+
+Returns the address of token0
+
+**Get Token1**
+
+```solidity
+function token1() external view returns (IERC20)
+```
+
+Returns the address of token1
+
+**Get Upper Tick**
+
+```solidity
+function upperTick() external view returns (int24)
+```
+
+Returns the upper tick of the island's position
+
+**Get Lower Tick**
+
+```solidity
+function lowerTick() external view returns (int24)
+```
+
+Returns the lower tick of the island's position
+
+**Get Pool**
+
+```solidity
+function pool() external view returns (IUniswapV3Pool)
+```
+
+Returns the address of the Kodiak V3 pool
+
+**Get Total Supply**
+
+```solidity
+function totalSupply() external view returns (uint256)
+```
+
+Returns the total supply of the island tokens
+
+**Get Balance Of**
+
+```solidity
+function balanceOf(address account) external view returns (uint256)
+```
+
+Returns the balance of the specified account
+
+**Get Manager Fee BPS**
+
+```solidity
+function managerFeeBPS() external view returns (uint16)
+```
+
+Returns the manager fee in basis points
+
+**Get Manager Treasury**
+
+```solidity
+function managerTreasury() external view returns (address)
+```
+
+Returns the manager treasury address
+
+**Get Manager Balance 0**
+
+```solidity
+function managerBalance0() external view returns (uint256)
+```
+
+Returns the manager balance of token0
+
+**Get Manager Balance 1**
+
+```solidity
+function managerBalance1() external view returns (uint256)
+```
+
+Returns the manager balance of token1
+
+**Get Manager**
+
+```solidity
+function manager() external view returns (address)
+```
+
+Returns the current manager address. Should be address(0) for unmanaged islands
+
+## Island Management
+
+This is applicable only for managed islands. Permissionless islands only expose the functionality to compound the fee collected.
+
+### Admin roles involved
+
+* `manager` - can alter island position bounds to manage liquidity optimally
+* `pauser` - can pause operations in case of a security breach
+
+### Island Configuration Parameters
+
+**Manager Parameters**
+
+* `manager`: The address authorized to perform management operations like rebalancing
+* `managerTreasury`: Address where manager fees are sent
+* `managerFeeBPS`: Percentage of earned fees that go to the manager (in basis points, max 10000)
+* `restrictedMint`: When true, only the manager can mint new Island tokens
+* `compounderSlippageBPS`: Maximum allowed slippage for rebalance operations (in basis points)
+* `compounderSlippageInterval`: Time window for TWAP price calculation using kodiak pool observations (in seconds)
+
+**Island Position Parameters**
+
+* `lowerTick`: Lower price bound of the Kodiak V3 position
+* `upperTick`: Upper price bound of the Kodiak V3 position
+* `pool`: The underlying Kodiak V3 pool address
+* `token0`: First token in the uni pool pair
+* `token1`: Second token in the uni pool pair
+
+**Manager Fee**
+
+For active management of the island, the manager fee is collected from the UniV3 earned fees. For Kodiak team managed islands the manager fee is 0.
+
+* Fee = (Total Fees Earned \* managerFeeBPS) / 10000
+* Unmanaged/Permissionless Islands use the Island factory's default fee settings
+
+**Restricted Minting**
+
+When `restrictedMint` is enabled:
+
+* Only the manager can mint new Island tokens
+* The first mint needs to atleast add INITIAL\_MINT amount of liquidity.After the first mint this liquidity is burned.
+
+### Manager Functions
+
+**Update Manager Parameters**
+
+```solidity
+function updateManagerParams(
+    int16 newManagerFeeBPS,
+    address newManagerTreasury,
+    int16 newSlippageBPS,
+    int32 newSlippageInterval
+) external
+```
+
+Updates the manager configuration parameters for the island Arguments:
+
+* `newManagerFeeBPS`: New manager fee in basis points (-1 to keep current)
+* `newManagerTreasury`: New treasury address (address(0) to keep current)
+* `newSlippageBPS`: New slippage tolerance in basis points (-1 to keep current)
+* `newSlippageInterval`: New TWAP interval in seconds (-1 to keep current)
+
+**Executive Rebalance**
+
+```solidity
+function executiveRebalance(
+    int24 newLowerTick,
+    int24 newUpperTick,
+    uint160 swapThresholdPrice,
+    uint256 swapAmountBPS,
+    bool zeroForOne
+) external
+```
+
+Rebalances the position by changing price range and optionally performing underlying pool swaps Arguments:
+
+* `newLowerTick`: New lower price bound of the position
+* `newUpperTick`: New upper price bound of the position
+* `swapThresholdPrice`: Maximum/minimum price for the swap in sqrtPriceX96 for uni v3 slippage protection
+* `swapAmountBPS`: Percentage of excess available tokens to swap in BPS
+* `zeroForOne`: True to swap token0 for token1, false for opposite
+
+Notes: In order to generate the parameters for an executive rebalance one has to understand the flow of this operation. First, the Kodiak island removes all the liquidity and fees earned. Then, it tries to deposit as much liquidity as possible around the new price range. Next, whatever is leftover is then swapped based on the swap parameters. Finally, another deposit of maximal liquidity to the position is attempted and any leftover sits in the contract balance waiting to be reinvested.
+
+1. Call getUnderlyingBalances on the ArrakisVault to obtain amount0Current and amount1Current
+2. Compute amount0Liquidity and amount1Liquidity using LiquidityAmounts.sol library, the new position bounds, the current price and the current amounts from step 1.
+3. Compute amount0Leftover and amount1Leftover with formula amount0Leftover = amount0Current - amount0Liquidity. In most cases one of these values will be 0 (or very close to 0).
+4. Use amount0Liquidity and amount1Liquidity to compute the current proportion of each asset needed.
+5. Use the amount0Leftover and amount1Leftover and the proportion from previous step to compute which token to swap and the swapAmount.
+6. Convert swapAmount to swapAmountBPS by doing swapAmount \* 10000 / amountLeftover for the token being swapped.
+
+**Executive Rebalance With Router**
+
+```solidity
+function executiveRebalanceWithRouter(
+    int24 newLowerTick,
+    int24 newUpperTick,
+    SwapData calldata swapData
+) external
+```
+
+Rebalances using an external router for optimized swaps across all available liquidity. Arguments:
+
+* `newLowerTick`: New lower price bound of the position
+* `newUpperTick`: New upper price bound of the position
+* `swapData`: Struct containing:
+  * `router`: Address of whitelisted router to use
+  * `amountIn`: Amount of tokens to swap
+  * `minAmountOut`: Minimum tokens to receive
+  * `zeroForOne`: Swap direction
+  * `routeData`: Encoded swap route data
+
+**Set Restricted Mint**
+
+```solidity
+function setRestrictedMint(bool _status) external
+```
+
+Restricts minting to only the manager address Arguments:
+
+* `_status`: True to restrict minting, false to allow public minting
+
+**Set Pauser**
+
+```solidity
+function setPauser(address _pauser, bool _status) external
+```
+
+Adds or removes an address from the pauser role Arguments:
+
+* `_pauser`: Address to modify pauser status for
+* `_status`: True to add as pauser, false to remove
+
+**Pause/Unpause**
+
+```solidity
+function pause() external
+function unpause() external
+```
+
+Emergency functions to pause/unpause all island operations
+
+* `pause`: Can be called by manager or pauser
+* `unpause`: Can only be called by manager
+
+#### Fee Management
+
+**Withdraw Manager Balance**
+
+```solidity
+function withdrawManagerBalance() external
+```
+
+Withdraws accumulated manager fees to the manager treasury
+
+* Transfers all accumulated token0 and token1 fees
+* Resets manager balance tracking to zero
+
+**Sync To Factory**
+
+```solidity
+function syncToFactory() public
+```
+
+Updates unmanaged island parameters to match factory settings when updated.
+
+* Updates manager treasury to factory treasury
+* Updates manager fee to factory default fee
+* Only affects islands with no active manager
+
+## ABI
+
+```json
+[
+    {
+        "type": "function",
+        "name": "DOMAIN_SEPARATOR",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "result",
+                "type": "bytes32",
+                "internalType": "bytes32"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "allowance",
+        "inputs": [
+            {
+                "name": "owner",
+                "type": "address",
+                "internalType": "address"
+            },
+            {
+                "name": "spender",
+                "type": "address",
+                "internalType": "address"
+            }
+        ],
+        "outputs": [
+            {
+                "name": "result",
+                "type": "uint256",
+                "internalType": "uint256"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "approve",
+        "inputs": [
+            {
+                "name": "spender",
+                "type": "address",
+                "internalType": "address"
+            },
+            {
+                "name": "amount",
+                "type": "uint256",
+                "internalType": "uint256"
+            }
+        ],
+        "outputs": [
+            {
+                "name": "",
+                "type": "bool",
+                "internalType": "bool"
+            }
+        ],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "balanceOf",
+        "inputs": [
+            {
+                "name": "owner",
+                "type": "address",
+                "internalType": "address"
+            }
+        ],
+        "outputs": [
+            {
+                "name": "result",
+                "type": "uint256",
+                "internalType": "uint256"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "burn",
+        "inputs": [
+            {
+                "name": "burnAmount",
+                "type": "uint256",
+                "internalType": "uint256"
+            },
+            {
+                "name": "receiver",
+                "type": "address",
+                "internalType": "address"
+            }
+        ],
+        "outputs": [
+            {
+                "name": "amount0",
+                "type": "uint256",
+                "internalType": "uint256"
+            },
+            {
+                "name": "amount1",
+                "type": "uint256",
+                "internalType": "uint256"
+            },
+            {
+                "name": "liquidityBurned",
+                "type": "uint128",
+                "internalType": "uint128"
+            }
+        ],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "compounderSlippageBPS",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "",
+                "type": "uint16",
+                "internalType": "uint16"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "compounderSlippageInterval",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "",
+                "type": "uint32",
+                "internalType": "uint32"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "decimals",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "",
+                "type": "uint8",
+                "internalType": "uint8"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "executiveRebalance",
+        "inputs": [
+            {
+                "name": "newLowerTick",
+                "type": "int24",
+                "internalType": "int24"
+            },
+            {
+                "name": "newUpperTick",
+                "type": "int24",
+                "internalType": "int24"
+            },
+            {
+                "name": "swapThresholdPrice",
+                "type": "uint160",
+                "internalType": "uint160"
+            },
+            {
+                "name": "swapAmountBPS",
+                "type": "uint256",
+                "internalType": "uint256"
+            },
+            {
+                "name": "zeroForOne",
+                "type": "bool",
+                "internalType": "bool"
+            }
+        ],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "executiveRebalanceWithRouter",
+        "inputs": [
+            {
+                "name": "newLowerTick",
+                "type": "int24",
+                "internalType": "int24"
+            },
+            {
+                "name": "newUpperTick",
+                "type": "int24",
+                "internalType": "int24"
+            },
+            {
+                "name": "swapData",
+                "type": "tuple",
+                "internalType": "struct SwapData",
+                "components": [
+                    {
+                        "name": "router",
+                        "type": "address",
+                        "internalType": "address"
+                    },
+                    {
+                        "name": "amountIn",
+                        "type": "uint256",
+                        "internalType": "uint256"
+                    },
+                    {
+                        "name": "minAmountOut",
+                        "type": "uint256",
+                        "internalType": "uint256"
+                    },
+                    {
+                        "name": "zeroForOne",
+                        "type": "bool",
+                        "internalType": "bool"
+                    },
+                    {
+                        "name": "routeData",
+                        "type": "bytes",
+                        "internalType": "bytes"
+                    }
+                ]
+            }
+        ],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "getAvgPrice",
+        "inputs": [
+            {
+                "name": "interval",
+                "type": "uint32",
+                "internalType": "uint32"
+            }
+        ],
+        "outputs": [
+            {
+                "name": "avgSqrtPriceX96",
+                "type": "uint160",
+                "internalType": "uint160"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "getMintAmounts",
+        "inputs": [
+            {
+                "name": "amount0Max",
+                "type": "uint256",
+                "internalType": "uint256"
+            },
+            {
+                "name": "amount1Max",
+                "type": "uint256",
+                "internalType": "uint256"
+            }
+        ],
+        "outputs": [
+            {
+                "name": "amount0",
+                "type": "uint256",
+                "internalType": "uint256"
+            },
+            {
+                "name": "amount1",
+                "type": "uint256",
+                "internalType": "uint256"
+            },
+            {
+                "name": "mintAmount",
+                "type": "uint256",
+                "internalType": "uint256"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "getPositionID",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "positionID",
+                "type": "bytes32",
+                "internalType": "bytes32"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "getUnderlyingBalances",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "amount0Current",
+                "type": "uint256",
+                "internalType": "uint256"
+            },
+            {
+                "name": "amount1Current",
+                "type": "uint256",
+                "internalType": "uint256"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "getUnderlyingBalancesAtPrice",
+        "inputs": [
+            {
+                "name": "sqrtRatioX96",
+                "type": "uint160",
+                "internalType": "uint160"
+            }
+        ],
+        "outputs": [
+            {
+                "name": "amount0Current",
+                "type": "uint256",
+                "internalType": "uint256"
+            },
+            {
+                "name": "amount1Current",
+                "type": "uint256",
+                "internalType": "uint256"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "initialize",
+        "inputs": [
+            {
+                "name": "_name",
+                "type": "string",
+                "internalType": "string"
+            },
+            {
+                "name": "_symbol",
+                "type": "string",
+                "internalType": "string"
+            },
+            {
+                "name": "_pool",
+                "type": "address",
+                "internalType": "address"
+            },
+            {
+                "name": "_managerFeeBPS",
+                "type": "uint16",
+                "internalType": "uint16"
+            },
+            {
+                "name": "_lowerTick",
+                "type": "int24",
+                "internalType": "int24"
+            },
+            {
+                "name": "_upperTick",
+                "type": "int24",
+                "internalType": "int24"
+            },
+            {
+                "name": "_manager_",
+                "type": "address",
+                "internalType": "address"
+            },
+            {
+                "name": "_managerTreasury",
+                "type": "address",
+                "internalType": "address"
+            }
+        ],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "isManaged",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "",
+                "type": "bool",
+                "internalType": "bool"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "islandFactory",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "",
+                "type": "address",
+                "internalType": "contract IKodiakIslandFactory"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "lowerTick",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "",
+                "type": "int24",
+                "internalType": "int24"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "manager",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "",
+                "type": "address",
+                "internalType": "address"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "managerBalance0",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "",
+                "type": "uint256",
+                "internalType": "uint256"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "managerBalance1",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "",
+                "type": "uint256",
+                "internalType": "uint256"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "managerFeeBPS",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "",
+                "type": "uint16",
+                "internalType": "uint16"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "managerTreasury",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "",
+                "type": "address",
+                "internalType": "address"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "mint",
+        "inputs": [
+            {
+                "name": "mintAmount",
+                "type": "uint256",
+                "internalType": "uint256"
+            },
+            {
+                "name": "receiver",
+                "type": "address",
+                "internalType": "address"
+            }
+        ],
+        "outputs": [
+            {
+                "name": "amount0",
+                "type": "uint256",
+                "internalType": "uint256"
+            },
+            {
+                "name": "amount1",
+                "type": "uint256",
+                "internalType": "uint256"
+            },
+            {
+                "name": "liquidityMinted",
+                "type": "uint128",
+                "internalType": "uint128"
+            }
+        ],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "name",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "",
+                "type": "string",
+                "internalType": "string"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "nonces",
+        "inputs": [
+            {
+                "name": "owner",
+                "type": "address",
+                "internalType": "address"
+            }
+        ],
+        "outputs": [
+            {
+                "name": "result",
+                "type": "uint256",
+                "internalType": "uint256"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "pause",
+        "inputs": [],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "paused",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "",
+                "type": "bool",
+                "internalType": "bool"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "pauser",
+        "inputs": [
+            {
+                "name": "",
+                "type": "address",
+                "internalType": "address"
+            }
+        ],
+        "outputs": [
+            {
+                "name": "",
+                "type": "bool",
+                "internalType": "bool"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "permit",
+        "inputs": [
+            {
+                "name": "owner",
+                "type": "address",
+                "internalType": "address"
+            },
+            {
+                "name": "spender",
+                "type": "address",
+                "internalType": "address"
+            },
+            {
+                "name": "value",
+                "type": "uint256",
+                "internalType": "uint256"
+            },
+            {
+                "name": "deadline",
+                "type": "uint256",
+                "internalType": "uint256"
+            },
+            {
+                "name": "v",
+                "type": "uint8",
+                "internalType": "uint8"
+            },
+            {
+                "name": "r",
+                "type": "bytes32",
+                "internalType": "bytes32"
+            },
+            {
+                "name": "s",
+                "type": "bytes32",
+                "internalType": "bytes32"
+            }
+        ],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "pool",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "",
+                "type": "address",
+                "internalType": "contract IUniswapV3Pool"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "rebalance",
+        "inputs": [],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "renounceOwnership",
+        "inputs": [],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "restrictedMint",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "",
+                "type": "bool",
+                "internalType": "bool"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "setPauser",
+        "inputs": [
+            {
+                "name": "_pauser",
+                "type": "address",
+                "internalType": "address"
+            },
+            {
+                "name": "_status",
+                "type": "bool",
+                "internalType": "bool"
+            }
+        ],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "setRestrictedMint",
+        "inputs": [
+            {
+                "name": "_status",
+                "type": "bool",
+                "internalType": "bool"
+            }
+        ],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "setRouter",
+        "inputs": [
+            {
+                "name": "_router",
+                "type": "address",
+                "internalType": "address"
+            },
+            {
+                "name": "_status",
+                "type": "bool",
+                "internalType": "bool"
+            }
+        ],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "swapRouter",
+        "inputs": [
+            {
+                "name": "",
+                "type": "address",
+                "internalType": "address"
+            }
+        ],
+        "outputs": [
+            {
+                "name": "",
+                "type": "bool",
+                "internalType": "bool"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "symbol",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "",
+                "type": "string",
+                "internalType": "string"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "syncToFactory",
+        "inputs": [],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "token0",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "",
+                "type": "address",
+                "internalType": "contract IERC20"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "token1",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "",
+                "type": "address",
+                "internalType": "contract IERC20"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "totalSupply",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "result",
+                "type": "uint256",
+                "internalType": "uint256"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "transfer",
+        "inputs": [
+            {
+                "name": "to",
+                "type": "address",
+                "internalType": "address"
+            },
+            {
+                "name": "amount",
+                "type": "uint256",
+                "internalType": "uint256"
+            }
+        ],
+        "outputs": [
+            {
+                "name": "",
+                "type": "bool",
+                "internalType": "bool"
+            }
+        ],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "transferFrom",
+        "inputs": [
+            {
+                "name": "from",
+                "type": "address",
+                "internalType": "address"
+            },
+            {
+                "name": "to",
+                "type": "address",
+                "internalType": "address"
+            },
+            {
+                "name": "amount",
+                "type": "uint256",
+                "internalType": "uint256"
+            }
+        ],
+        "outputs": [
+            {
+                "name": "",
+                "type": "bool",
+                "internalType": "bool"
+            }
+        ],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "transferOwnership",
+        "inputs": [
+            {
+                "name": "newOwner",
+                "type": "address",
+                "internalType": "address"
+            }
+        ],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "uniswapV3MintCallback",
+        "inputs": [
+            {
+                "name": "amount0Owed",
+                "type": "uint256",
+                "internalType": "uint256"
+            },
+            {
+                "name": "amount1Owed",
+                "type": "uint256",
+                "internalType": "uint256"
+            },
+            {
+                "name": "",
+                "type": "bytes",
+                "internalType": "bytes"
+            }
+        ],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "uniswapV3SwapCallback",
+        "inputs": [
+            {
+                "name": "amount0Delta",
+                "type": "int256",
+                "internalType": "int256"
+            },
+            {
+                "name": "amount1Delta",
+                "type": "int256",
+                "internalType": "int256"
+            },
+            {
+                "name": "",
+                "type": "bytes",
+                "internalType": "bytes"
+            }
+        ],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "unpause",
+        "inputs": [],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "updateManagerParams",
+        "inputs": [
+            {
+                "name": "newManagerFeeBPS",
+                "type": "int16",
+                "internalType": "int16"
+            },
+            {
+                "name": "newManagerTreasury",
+                "type": "address",
+                "internalType": "address"
+            },
+            {
+                "name": "newSlippageBPS",
+                "type": "int16",
+                "internalType": "int16"
+            },
+            {
+                "name": "newSlippageInterval",
+                "type": "int32",
+                "internalType": "int32"
+            }
+        ],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "upperTick",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "",
+                "type": "int24",
+                "internalType": "int24"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "version",
+        "inputs": [],
+        "outputs": [
+            {
+                "name": "",
+                "type": "string",
+                "internalType": "string"
+            }
+        ],
+        "stateMutability": "view"
+    },
+    {
+        "type": "function",
+        "name": "withdrawManagerBalance",
+        "inputs": [],
+        "outputs": [],
+        "stateMutability": "nonpayable"
+    },
+    {
+        "type": "function",
+        "name": "worstAmountOut",
+        "inputs": [
+            {
+                "name": "amountIn",
+                "type": "uint256",
+                "internalType": "uint256"
+            },
+            {
+                "name": "slippageBPS",
+                "type": "uint16",
+                "internalType": "uint16"
+            },
+            {
+                "name": "avgSqrtPriceX96",
+                "type": "uint160",
+                "internalType": "uint160"
+            },
+            {
+                "name": "zeroForOne",
+                "type": "bool",
+                "internalType": "bool"
+            }
+        ],
+        "outputs": [
+            {
+                "name": "",
+                "type": "uint256",
+                "internalType": "uint256"
+            }
+        ],
+        "stateMutability": "pure"
+    },
+    {
+        "type": "event",
+        "name": "Approval",
+        "inputs": [
+            {
+                "name": "owner",
+                "type": "address",
+                "indexed": true,
+                "internalType": "address"
+            },
+            {
+                "name": "spender",
+                "type": "address",
+                "indexed": true,
+                "internalType": "address"
+            },
+            {
+                "name": "amount",
+                "type": "uint256",
+                "indexed": false,
+                "internalType": "uint256"
+            }
+        ],
+        "anonymous": false
+    },
+    {
+        "type": "event",
+        "name": "Burned",
+        "inputs": [
+            {
+                "name": "receiver",
+                "type": "address",
+                "indexed": false,
+                "internalType": "address"
+            },
+            {
+                "name": "burnAmount",
+                "type": "uint256",
+                "indexed": false,
+                "internalType": "uint256"
+            },
+            {
+                "name": "amount0Out",
+                "type": "uint256",
+                "indexed": false,
+                "internalType": "uint256"
+            },
+            {
+                "name": "amount1Out",
+                "type": "uint256",
+                "indexed": false,
+                "internalType": "uint256"
+            },
+            {
+                "name": "liquidityBurned",
+                "type": "uint128",
+                "indexed": false,
+                "internalType": "uint128"
+            }
+        ],
+        "anonymous": false
+    },
+    {
+        "type": "event",
+        "name": "FeesEarned",
+        "inputs": [
+            {
+                "name": "feesEarned0",
+                "type": "uint256",
+                "indexed": false,
+                "internalType": "uint256"
+            },
+            {
+                "name": "feesEarned1",
+                "type": "uint256",
+                "indexed": false,
+                "internalType": "uint256"
+            }
+        ],
+        "anonymous": false
+    },
+    {
+        "type": "event",
+        "name": "Minted",
+        "inputs": [
+            {
+                "name": "receiver",
+                "type": "address",
+                "indexed": false,
+                "internalType": "address"
+            },
+            {
+                "name": "mintAmount",
+                "type": "uint256",
+                "indexed": false,
+                "internalType": "uint256"
+            },
+            {
+                "name": "amount0In",
+                "type": "uint256",
+                "indexed": false,
+                "internalType": "uint256"
+            },
+            {
+                "name": "amount1In",
+                "type": "uint256",
+                "indexed": false,
+                "internalType": "uint256"
+            },
+            {
+                "name": "liquidityMinted",
+                "type": "uint128",
+                "indexed": false,
+                "internalType": "uint128"
+            }
+        ],
+        "anonymous": false
+    },
+    {
+        "type": "event",
+        "name": "OwnershipTransferred",
+        "inputs": [
+            {
+                "name": "previousManager",
+                "type": "address",
+                "indexed": true,
+                "internalType": "address"
+            },
+            {
+                "name": "newManager",
+                "type": "address",
+                "indexed": true,
+                "internalType": "address"
+            }
+        ],
+        "anonymous": false
+    },
+    {
+        "type": "event",
+        "name": "Paused",
+        "inputs": [
+            {
+                "name": "account",
+                "type": "address",
+                "indexed": false,
+                "internalType": "address"
+            }
+        ],
+        "anonymous": false
+    },
+    {
+        "type": "event",
+        "name": "PauserSet",
+        "inputs": [
+            {
+                "name": "pauser",
+                "type": "address",
+                "indexed": true,
+                "internalType": "address"
+            },
+            {
+                "name": "status",
+                "type": "bool",
+                "indexed": false,
+                "internalType": "bool"
+            }
+        ],
+        "anonymous": false
+    },
+    {
+        "type": "event",
+        "name": "Rebalance",
+        "inputs": [
+            {
+                "name": "compounder",
+                "type": "address",
+                "indexed": true,
+                "internalType": "address"
+            },
+            {
+                "name": "lowerTick_",
+                "type": "int24",
+                "indexed": false,
+                "internalType": "int24"
+            },
+            {
+                "name": "upperTick_",
+                "type": "int24",
+                "indexed": false,
+                "internalType": "int24"
+            },
+            {
+                "name": "liquidityBefore",
+                "type": "uint128",
+                "indexed": false,
+                "internalType": "uint128"
+            },
+            {
+                "name": "liquidityAfter",
+                "type": "uint128",
+                "indexed": false,
+                "internalType": "uint128"
+            }
+        ],
+        "anonymous": false
+    },
+    {
+        "type": "event",
+        "name": "RestrictedMintSet",
+        "inputs": [
+            {
+                "name": "status",
+                "type": "bool",
+                "indexed": false,
+                "internalType": "bool"
+            }
+        ],
+        "anonymous": false
+    },
+    {
+        "type": "event",
+        "name": "RouterSet",
+        "inputs": [
+            {
+                "name": "router",
+                "type": "address",
+                "indexed": true,
+                "internalType": "address"
+            },
+            {
+                "name": "status",
+                "type": "bool",
+                "indexed": false,
+                "internalType": "bool"
+            }
+        ],
+        "anonymous": false
+    },
+    {
+        "type": "event",
+        "name": "Transfer",
+        "inputs": [
+            {
+                "name": "from",
+                "type": "address",
+                "indexed": true,
+                "internalType": "address"
+            },
+            {
+                "name": "to",
+                "type": "address",
+                "indexed": true,
+                "internalType": "address"
+            },
+            {
+                "name": "amount",
+                "type": "uint256",
+                "indexed": false,
+                "internalType": "uint256"
+            }
+        ],
+        "anonymous": false
+    },
+    {
+        "type": "event",
+        "name": "Unpaused",
+        "inputs": [
+            {
+                "name": "account",
+                "type": "address",
+                "indexed": false,
+                "internalType": "address"
+            }
+        ],
+        "anonymous": false
+    },
+    {
+        "type": "event",
+        "name": "UpdateManagerParams",
+        "inputs": [
+            {
+                "name": "managerFeeBPS",
+                "type": "uint16",
+                "indexed": false,
+                "internalType": "uint16"
+            },
+            {
+                "name": "managerTreasury",
+                "type": "address",
+                "indexed": false,
+                "internalType": "address"
+            },
+            {
+                "name": "compounderSlippageBPS",
+                "type": "uint16",
+                "indexed": false,
+                "internalType": "uint16"
+            },
+            {
+                "name": "compounderSlippageInterval",
+                "type": "uint32",
+                "indexed": false,
+                "internalType": "uint32"
+            }
+        ],
+        "anonymous": false
+    },
+    {
+        "type": "error",
+        "name": "AllowanceOverflow",
+        "inputs": []
+    },
+    {
+        "type": "error",
+        "name": "AllowanceUnderflow",
+        "inputs": []
+    },
+    {
+        "type": "error",
+        "name": "InsufficientAllowance",
+        "inputs": []
+    },
+    {
+        "type": "error",
+        "name": "InsufficientBalance",
+        "inputs": []
+    },
+    {
+        "type": "error",
+        "name": "InvalidPermit",
+        "inputs": []
+    },
+    {
+        "type": "error",
+        "name": "Permit2AllowanceIsFixedAtInfinity",
+        "inputs": []
+    },
+    {
+        "type": "error",
+        "name": "PermitExpired",
+        "inputs": []
+    },
+    {
+        "type": "error",
+        "name": "Reentrancy",
+        "inputs": []
+    },
+    {
+        "type": "error",
+        "name": "TotalSupplyOverflow",
+        "inputs": []
+        }
+]
+```
+# Kodiak Island Router
+
+## Overview
+
+The IslandRouter contract serves as a helper contract for users to easily provide liquidity to Kodiak Islands. It handles the complexities of depositing tokens, slippage protection, and token swaps when needed, while ensuring optimal liquidity provision.
+
+Kodiak Islands require liquidity providers to deposit tokens in specific ratios that match the Island's underlying Kodiak V3 position. The router provides several key protections:
+
+* Minimum output amount protection for swaps when providing liquidity with single token.
+* Deposit ratio slippage protection
+* Minimum LP token (shares) protection
+
+## Managing Liquidity
+
+#### Token Deposit Ratio
+
+The router handles liquidity addition by:
+
+1. Calculating the optimal deposit amounts using `island.getMintAmounts()`
+2. Ensuring the amounts meet minimum requirements
+3. Transferring tokens and minting LP tokens
+
+#### Steps to Add Liquidity
+
+1. Approve the router to spend your tokens (both tokens or one token in case of singleSided
+2. Choose the appropriate liquidity addition method based on your tokens
+3. If the liquidity addition is using a single token, find the appropriate swap data and use Kodiak Quoter api to get the calldata according to the swap params.
+4. Set reasonable slippage parameters
+5. Execute transaction
+6. Kodiak Island LP tokens sent to the receiver as passed in params
+7. In case of zaps msg.sender receives back any unused token0 or token1
+
+### Adding liquidity with both tokens
+
+#### 1. Standard Two Token Deposit
+
+#### Prerequisites
+
+* Token0 and Token1 balances sufficient for desired liquidity.
+* Approved router contract to spend both tokens.
+
+```solidity
+function addLiquidity(
+    IKodiakIsland island,     // Address of the Kodiak Island
+    uint256 amount0Max,       // Maximum amount of token0 willing to deposit
+    uint256 amount1Max,       // Maximum amount of token1 willing to deposit
+    uint256 amount0Min,       // Minimum acceptable token0 deposit (slippage protection)
+    uint256 amount1Min,       // Minimum acceptable token1 deposit (slippage protection)
+    uint256 amountSharesMin,  // Minimum IslandTokens to receive
+    address receiver          // Address to receive LP tokens
+) external returns (
+    uint256 amount0,         // Actual token0 amount deposited
+    uint256 amount1,         // Actual token1 amount deposited
+    uint256 mintAmount       // LP tokens received
+)
+```
+
+#### Implementation Example
+
+<pre class="language-javascript"><code class="lang-javascript"><strong>// 1. Start with maximum amounts to deposit, for example 10 token0 and 10 token1
+</strong>const amount0Max = ethers.parseUnits("10", token0Decimals);
+const amount1Max = ethers.parseUnits("10", token1Decimals);
+
+// 2. Find the appropriate ratio of tokens to deposit
+(amount0Used, amount1Used, ) = await island.getMintAmounts(amount0Max, amount1Max)
+
+amount0Max = amount0Used
+amount1Max = amount1Used
+
+// 3. Set slippage tolerance for the minimum amounts of token0 and token1 
+// (e.g. 1% slippage). This means that atleast 99% of these tokens should 
+// be deposited in the pool. This gives you a protection from the pool price
+// deviating a lot before your transaction goes through
+//  which affects the tokens and ratio they are deposited in
+const amount0Min = amount0Max.mul(99).div(100);
+const amount1Min = amount1Max.mul(99).div(100);
+const amountSharesMin = 0; // Set based on expected shares
+
+// 4. Approve router
+await token0.approve(routerAddress, amount0Max);
+await token1.approve(routerAddress, amount1Max);
+
+// 5. Callstatic deposit to get the amountShares minted
+const simulationResult = await router.callStatic.addLiquidity(
+    islandAddress,
+    amount0Max,
+    amount1Max,
+    amount0Min,
+    amount1Min,
+    amountSharesMin,
+    receiverAddress
+);
+
+// 6. Mint Island tokens, Use the mintAmount from above
+// add a comfortable slippage (ex 1%) to this and use this for amountSharesMin
+// Use BPS for higher precision.
+amountSharesMin = simulationResult[2]
+       .mul(99).div(100).toString()
+
+<strong>const tx = await router.addLiquidity(
+</strong>    islandAddress,
+    amount0Max,
+    amount1Max,
+    amount0Min,
+    amount1Min,
+    amountSharesMin,
+    receiverAddress
+);
+
+</code></pre>
+
+#### 2. Native BERA + Token Deposit
+
+> It is important that one of the tokens in the underlying pool is WBERA for depositing with native BERA.
+
+#### Prerequisites
+
+* Sender must have sufficient NativeToken and Token1 balances for desired liquidity.
+* Approve router contract to spend Token1 tokens.
+* Send required bera as msg.value&#x20;
+
+```solidity
+// Assuming token0 is WBERA
+function addLiquidityNative(
+    IKodiakIsland island,     // Address of the Kodiak Island
+    uint256 amount0Max,       // Maximum BERA amount
+    uint256 amount1Max,       // Maximum token amount
+    uint256 amount0Min,       // Minimum BERA deposit
+    uint256 amount1Min,       // Minimum token deposit
+    uint256 amountSharesMin,  // Minimum LP tokens to receive
+    address receiver          // Address to receive LP tokens
+) external payable returns (
+    uint256 amount0,         // Actual BERA amount deposited
+    uint256 amount1,         // Actual token amount deposited
+    uint256 mintAmount       // LP tokens received
+)
+```
+
+Implementation is same as above except for sending native token BERA as msg.value
+
+<pre class="language-javascript"><code class="lang-javascript"><strong>const tx = await router.addLiquidityNative(
+</strong>    islandAddress,
+    amount0Max,
+    amount1Max,
+    amount0Min,
+    amount1Min,
+    amountSharesMin,
+    receiverAddress,
+    {
+        value: amount0Max // assuming island.token0() is WBERA
+    }
+);
+</code></pre>
+
+### Adding Liquidity with a single token
+
+When depositing into a concentrated liquidity position like an Island, it's crucial to understand that the underlying tokens need to be in a specific ratio to maximize the value of the position. If a user wants to deposit a single token, a swap is required to balance the tokens before adding liquidity to the position. This process involves calculating the ideal amount of the input token to swap for the other token in the pair.
+
+The IslandRouter uses a external swap Routers to swap this token to achieve maximal efficiency during the swap. The kodiak router is whitelisted to begin with and other routers will be whitelisted later to further increase this swap efficiency.
+
+#### Prerequisites
+
+* Sufficient balance of input token or native token.
+* Approved router for input token amount
+* Understanding on how to find the swap params such that after the swap the token0 and token1 are in correct ratio to deposit into the island
+* Understanding on how to generate swap calldata using Kodiak Router.
+
+#### Single Token Deposit Implementation
+
+```solidity
+function addLiquiditySingle(
+    IKodiakIsland island,              // Island address
+    uint256 totalAmountIn,             // Total input token amount
+    uint256 amountSharesMin,           // Minimum LP tokens to receive
+    uint256 maxStakingSlippageBPS,     // Max slippage in basis points (100 = 1%)
+    RouterSwapParams calldata swapData, // Swap parameters for converting portion of input
+    address receiver                    // LP token recipient
+) external returns (
+    uint256 amount0,                   // Final token0 amount deposited
+    uint256 amount1,                   // Final token1 amount deposited
+    uint256 mintAmount                 // LP tokens received
+)
+
+struct RouterSwapParams {
+    bool zeroForOne;        // Swap direction
+    uint256 amountIn;       // Amount to swap
+    uint256 minAmountOut;   // Minimum output from swap
+    bytes routeData;        // Encoded swap route data
+}
+```
+
+#### Implementation Example
+
+```javascript
+// 1. Prepare swap parameters. refer the section on finding the swap amounts
+const swapParams = {
+    zeroForOne: true, // true if swapping token0 for token1
+    amountIn: swapAmount,
+    minAmountOut: minimumSwapOutput,
+    routeData: swapCalldata
+};
+
+// 2. Set slippage parameters
+const maxStakingSlippageBPS = 100; // 1% slippage
+const minShares = minShares; // find the min shares by making a static call 
+// and adding a 1% slippage to it as demonstrated in previous examples
+
+// 3. Approve island router to spend your inputToken
+await token0.approve(islandRouterAddress, totalAmount);
+
+// 3. Execute single token deposit
+const tx = await islandRouter.addLiquiditySingle(
+    islandAddress,
+    totalAmount,
+    minShares,
+    maxStakingSlippageBPS,
+    swapParams,
+    receiverAddress
+);
+```
+
+### Adding Liquidity with Native BERA
+
+When you want to provide liquidity to an island with native token BERA.
+
+#### Prerequisites
+
+* Native BERA balance
+* Island must have WBERA as one of its tokens
+
+#### Single Native Token Deposit
+
+```solidity
+function addLiquiditySingleNative(
+    IKodiakIsland island,              // Island address (must include WBERA)
+    uint256 amountSharesMin,           // Minimum LP tokens to receive
+    uint256 maxStakingSlippageBPS,     // Max slippage in basis points
+    RouterSwapParams calldata swapData, // Swap parameters
+    address receiver                    // LP token recipient
+) external payable returns (
+    uint256 amount0,                   // Final token0 amount deposited
+    uint256 amount1,                   // Final token1 amount deposited
+    uint256 mintAmount                 // LP tokens received
+)
+```
+
+#### Implementation Example
+
+```typescript
+// 1. Calculate BERA amount to send
+const beraAmount = ethers.parseEther("1.0");
+
+// 2. Prepare swap parameters
+const swapParams = {
+    zeroForOne: true,
+    amountIn: swapAmount,
+    minAmountOut: minOutput,
+    routeData: swapCalldata
+};
+
+// 3. Execute native deposit
+const tx = await islandRouter.addLiquiditySingleNative(
+    islandAddress,
+    minimumShares,
+    100, // 1% max slippage
+    swapParams,
+    receiverAddress,
+    { value: beraAmount }
+);
+```
+
+### Important Notes
+
+* For native BERA deposits, one token in the Island pair must be WBERA
+* Unused BERA is automatically returned to sender as native tokens when performing single sided deposits with native BERA
+* If the msg.sender is a contract, it must handle both type of unused tokens i.e ERC20 tokens and native tokens when depositing with single token or native token
+* Set appropriate slippage parameters based on market conditions
+* Monitor gas costs, especially for operations involving swaps
+* Verify all addresses and amounts before execution
+* Consider using view functions to estimate outputs before executing transactions
+
+## Removing Liquidity
+
+The router exposes two functions for removing liquidity with slippage control
+
+**`removeLiquidity`**
+
+```solidity
+function removeLiquidity(
+    IKodiakIsland island,
+    uint256 burnAmount,
+    uint256 amount0Min,
+    uint256 amount1Min,
+    address receiver
+) external returns (uint256 amount0, uint256 amount1, uint128 liquidityBurned)
+```
+
+**Purpose**: Removes liquidity from a Kodiak Island position by burning LP tokens and getting the underlying tokens.
+
+**Parameters**:
+
+* `island`: The address of the Kodiak Island position to withdraw from
+* `burnAmount`: The quantity of Kodiak Island LP tokens to burn
+* `amount0Min`: Minimum amount of token0 that must be received (slippage protection)
+* `amount1Min`: Minimum amount of token1 that must be received (slippage protection)
+* `receiver`: The address that will receive the withdrawn tokens
+
+**Returns**:
+
+* `amount0`: The actual amount of token0 received
+* `amount1`: The actual amount of token1 received
+* `liquidityBurned`: The amount of liquidity removed from the underlying Kodiak V3 position
+
+**Important Notes**:
+
+* Caller must approve the router contract to spend their Kodiak Island LP tokens
+* Transaction will revert if received amounts are less than specified minimums
+* Useful for standard token pairs where wrapped native token conversion isn't needed
+
+***
+
+**`removeLiquidityNative`**
+
+```solidity
+function removeLiquidityNative(
+    IKodiakIsland island,
+    uint256 burnAmount,
+    uint256 amount0Min,
+    uint256 amount1Min,
+    address payable receiver
+) external returns (uint256 amount0, uint256 amount1, uint128 liquidityBurned)
+```
+
+**Purpose**: Similar to `removeLiquidity` but specifically handles positions involving WBERA (wrapped BERA), automatically unwrapping it to native BERA before returning it to the user.
+
+**Parameters**:
+
+* `island`: The address of the Kodiak Island position to withdraw from
+* `burnAmount`: The quantity of Kodiak Island LP tokens to burn
+* `amount0Min`: Minimum amount of token0 that must be received (slippage protection)
+* `amount1Min`: Minimum amount of token1 that must be received (slippage protection)
+* `receiver`: The address that will receive the withdrawn tokens (must be payable to receive native BERA)
+
+**Returns**:
+
+* `amount0`: The actual amount of token0 received
+* `amount1`: The actual amount of token1 received
+* `liquidityBurned`: The amount of liquidity removed from the underlying Kodiak V3 position
+
+**Important Notes**:
+
+* Caller must approve the router contract to spend their Kodiak Island LP tokens
+* One of the tokens in the pair must be WBERA
+* WBERA portion will be automatically unwrapped and sent as native BERA to the receiver
+* The non-WBERA token will be sent as is to the receiver
+* Transaction will revert if received amounts are less than specified minimums
+* Receiver address must be payable to receive native BERA
+* Particularly useful for positions involving native BERA pairs
+
+For both functions, it's recommended to:
+
+1. Calculate expected output amounts before calling
+2. Include reasonable slippage protection via `amount0Min` and `amount1Min`
+3. Ensure sufficient approvals are in place
+4. Handle both success and failure cases in your integration
+5. Verify received amounts match expectations after the transaction
+
+## ABI
+
+````json
+```json
+[
+        {
+            "type": "constructor",
+            "inputs": [
+                {
+                    "name": "_wBera",
+                    "type": "address",
+                    "internalType": "contract IWETH"
+                },
+                {
+                    "name": "_kodiakRouter",
+                    "type": "address",
+                    "internalType": "address"
+                }
+            ],
+            "stateMutability": "nonpayable"
+        },
+        {
+            "type": "receive",
+            "stateMutability": "payable"
+        },
+        {
+            "type": "function",
+            "name": "addLiquidity",
+            "inputs": [
+                {
+                    "name": "island",
+                    "type": "address",
+                    "internalType": "contract IKodiakIsland"
+                },
+                {
+                    "name": "amount0Max",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "amount1Max",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "amount0Min",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "amount1Min",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "amountSharesMin",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "receiver",
+                    "type": "address",
+                    "internalType": "address"
+                }
+            ],
+            "outputs": [
+                {
+                    "name": "amount0",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "amount1",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "mintAmount",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                }
+            ],
+            "stateMutability": "nonpayable"
+        },
+        {
+            "type": "function",
+            "name": "addLiquidityNative",
+            "inputs": [
+                {
+                    "name": "island",
+                    "type": "address",
+                    "internalType": "contract IKodiakIsland"
+                },
+                {
+                    "name": "amount0Max",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "amount1Max",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "amount0Min",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "amount1Min",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "amountSharesMin",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "receiver",
+                    "type": "address",
+                    "internalType": "address"
+                }
+            ],
+            "outputs": [
+                {
+                    "name": "amount0",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "amount1",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "mintAmount",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                }
+            ],
+            "stateMutability": "payable"
+        },
+        {
+            "type": "function",
+            "name": "addLiquiditySingle",
+            "inputs": [
+                {
+                    "name": "island",
+                    "type": "address",
+                    "internalType": "contract IKodiakIsland"
+                },
+                {
+                    "name": "totalAmountIn",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "amountSharesMin",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "maxStakingSlippageBPS",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "swapData",
+                    "type": "tuple",
+                    "internalType": "struct RouterSwapParams",
+                    "components": [
+                        {
+                            "name": "amountIn",
+                            "type": "uint256",
+                            "internalType": "uint256"
+                        },
+                        {
+                            "name": "minAmountOut",
+                            "type": "uint256",
+                            "internalType": "uint256"
+                        },
+                        {
+                            "name": "zeroForOne",
+                            "type": "bool",
+                            "internalType": "bool"
+                        },
+                        {
+                            "name": "routeData",
+                            "type": "bytes",
+                            "internalType": "bytes"
+                        }
+                    ]
+                },
+                {
+                    "name": "receiver",
+                    "type": "address",
+                    "internalType": "address"
+                }
+            ],
+            "outputs": [
+                {
+                    "name": "amount0",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "amount1",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "mintAmount",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                }
+            ],
+            "stateMutability": "nonpayable"
+        },
+        {
+            "type": "function",
+            "name": "addLiquiditySingleNative",
+            "inputs": [
+                {
+                    "name": "island",
+                    "type": "address",
+                    "internalType": "contract IKodiakIsland"
+                },
+                {
+                    "name": "amountSharesMin",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "maxStakingSlippageBPS",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "swapData",
+                    "type": "tuple",
+                    "internalType": "struct RouterSwapParams",
+                    "components": [
+                        {
+                            "name": "amountIn",
+                            "type": "uint256",
+                            "internalType": "uint256"
+                        },
+                        {
+                            "name": "minAmountOut",
+                            "type": "uint256",
+                            "internalType": "uint256"
+                        },
+                        {
+                            "name": "zeroForOne",
+                            "type": "bool",
+                            "internalType": "bool"
+                        },
+                        {
+                            "name": "routeData",
+                            "type": "bytes",
+                            "internalType": "bytes"
+                        }
+                    ]
+                },
+                {
+                    "name": "receiver",
+                    "type": "address",
+                    "internalType": "address"
+                }
+            ],
+            "outputs": [
+                {
+                    "name": "amount0",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "amount1",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "mintAmount",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                }
+            ],
+            "stateMutability": "payable"
+        },
+        {
+            "type": "function",
+            "name": "kodiakRouter",
+            "inputs": [],
+            "outputs": [
+                {
+                    "name": "",
+                    "type": "address",
+                    "internalType": "address"
+                }
+            ],
+            "stateMutability": "view"
+        },
+        {
+            "type": "function",
+            "name": "removeLiquidity",
+            "inputs": [
+                {
+                    "name": "island",
+                    "type": "address",
+                    "internalType": "contract IKodiakIsland"
+                },
+                {
+                    "name": "burnAmount",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "amount0Min",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "amount1Min",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "receiver",
+                    "type": "address",
+                    "internalType": "address"
+                }
+            ],
+            "outputs": [
+                {
+                    "name": "amount0",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "amount1",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "liquidityBurned",
+                    "type": "uint128",
+                    "internalType": "uint128"
+                }
+            ],
+            "stateMutability": "nonpayable"
+        },
+        {
+            "type": "function",
+            "name": "removeLiquidityNative",
+            "inputs": [
+                {
+                    "name": "island",
+                    "type": "address",
+                    "internalType": "contract IKodiakIsland"
+                },
+                {
+                    "name": "burnAmount",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "amount0Min",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "amount1Min",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "receiver",
+                    "type": "address",
+                    "internalType": "address payable"
+                }
+            ],
+            "outputs": [
+                {
+                    "name": "amount0",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "amount1",
+                    "type": "uint256",
+                    "internalType": "uint256"
+                },
+                {
+                    "name": "liquidityBurned",
+                    "type": "uint128",
+                    "internalType": "uint128"
+                }
+            ],
+            "stateMutability": "nonpayable"
+        },
+        {
+            "type": "function",
+            "name": "wBera",
+            "inputs": [],
+            "outputs": [
+                {
+                    "name": "",
+                    "type": "address",
+                    "internalType": "contract IWETH"
+                }
+            ],
+            "stateMutability": "view"
+        }
+    ]
+```
+````
