@@ -8,7 +8,11 @@
     "start": "node dist/index.js",
     "dev": "ts-node src/index.ts",
     "test": "ts-node tests/test-kodiak.ts",
-    "price": "ts-node tests/calculate-lp-price.ts"
+    "test:v3": "ts-node tests/test-uniswap-v3.ts",
+    "find:v3": "ts-node tests/find-v3-position.ts",
+    "price": "ts-node tests/calculate-lp-price.ts",
+    "exposure": "ts-node check-exposure.ts",
+    "rebalance:v3": "ts-node rebalance-v3.ts"
   },
   "keywords": [
     "defi",
@@ -19,12 +23,12 @@
   "author": "",
   "license": "MIT",
   "dependencies": {
-    "ethers": "^6.9.0",
-    "dotenv": "^16.3.1"
+    "dotenv": "^16.3.1",
+    "ethers": "^6.9.0"
   },
   "devDependencies": {
     "@types/node": "^20.10.0",
-    "typescript": "^5.3.3",
-    "ts-node": "^10.9.2"
+    "ts-node": "^10.9.2",
+    "typescript": "^5.3.3"
   }
 }

@@ -4,8 +4,9 @@ import { Config, defaultConfig } from './config';
 import { ERC20_ABI, KODIAK_ISLAND_ABI, UNISWAP_V3_POOL_ABI, UNISWAP_V3_NFT_POSITION_MANAGER_ABI, V3_WRAPPER_ABI } from './abis';
 import { formatTokenAmount, getAmountsForLiquidity, tickToSqrtPriceX96 } from './utils';
 export { calculateLPTokenPrice, formatPrice, type TokenPrice, type LPPriceResult } from './price';
+export { calculateExposure, type Exposure, type PositionStatus } from './exposure';
 
-interface TokenAmounts {
+export interface TokenAmounts {
   tokenA: {
     raw: bigint;
     formatted: string;
@@ -97,11 +98,14 @@ async function getV3PositionInfo(
 ): Promise<{ tickLower: number; tickUpper: number; positionLiquidity: bigint } | null> {
   // Method 1: Use provided tick range from config
   if (config.tickLower !== undefined && config.tickUpper !== undefined) {
+    // For NFT positions, use position manager address; for ERC20, use lpToken
+    const positionOwner = config.positionManager || config.lpToken;
+    
     // Get position liquidity from pool
     const positionKey = ethers.keccak256(
       ethers.AbiCoder.defaultAbiCoder().encode(
         ['address', 'int24', 'int24'],
-        [config.lpToken, config.tickLower, config.tickUpper]
+        [positionOwner, config.tickLower, config.tickUpper]
       )
     );
     try {
@@ -224,12 +228,43 @@ async function calculateV3PoolAmounts(
   // Determine which token is tokenA and which is tokenB
   const isToken0TokenA = token0.toLowerCase() === config.tokenA.toLowerCase();
 
-  // Get LP token total supply
-  const lpTokenContract = new ethers.Contract(config.lpToken, ERC20_ABI, provider);
-  const lpSupply = await lpTokenContract.totalSupply();
+  // Check if this is an NFT position (not ERC20)
+  let isNFTPosition = false;
+  let lpSupply: bigint = 1n; // Default to 1 for NFT positions
 
-  if (lpSupply === 0n) {
-    throw new Error('LP token total supply is zero');
+  // Try to detect if it's an ERC20 or NFT
+  try {
+    const lpTokenContract = new ethers.Contract(config.lpToken, ERC20_ABI, provider);
+    lpSupply = await lpTokenContract.totalSupply();
+    
+    if (lpSupply === 0n) {
+      throw new Error('LP token total supply is zero');
+    }
+  } catch (error) {
+    // If totalSupply() fails, it might be an NFT position
+    // Check if we have positionNFTId - if so, it's definitely an NFT
+    if (config.positionNFTId !== undefined) {
+      isNFTPosition = true;
+      lpSupply = 1n; // NFT positions are unique, so "1 LP token" = 1 NFT
+    } else {
+      // Try to detect if it's ERC721 (NFT)
+      try {
+        const ERC721_ABI = ['function ownerOf(uint256) view returns (address)'];
+        const nftContract = new ethers.Contract(config.lpToken, ERC721_ABI, provider);
+        // If we can call ownerOf with any ID, it's likely an NFT contract
+        // But we don't know the token ID, so we'll throw an error
+        throw new Error(
+          'LP token appears to be an NFT position. Please provide POSITION_NFT_ID and POSITION_MANAGER in config.'
+        );
+      } catch {
+        // Re-throw original error
+        throw new Error(
+          `Failed to get LP token total supply. ` +
+          `If this is an NFT position, provide POSITION_NFT_ID and POSITION_MANAGER. ` +
+          `Error: ${error instanceof Error ? error.message : 'Unknown error'}`
+        );
+      }
+    }
   }
 
   // Try to get position info (tick range and liquidity)
@@ -352,6 +387,8 @@ async function calculateV3PoolAmounts(
   const totalAmountB = isToken0TokenA ? totalAmount1 : totalAmount0;
 
   // Calculate per 1 LP token (using 1e18 for precision)
+  // For NFT positions, lpSupply = 1, so this gives amounts for 1 NFT
+  // For ERC20 LP tokens, this gives amounts per 1 LP token
   const oneLP = BigInt(10 ** 18);
   const amountA = (totalAmountA * oneLP) / lpSupply;
   const amountB = (totalAmountB * oneLP) / lpSupply;

@@ -87,12 +87,23 @@ For Kodiak Islands, the script:
 
 ### V3 Pools
 
-For V3 pools, **accurate calculations require the position's tick range** (tickLower and tickUpper). The script tries multiple methods to get this information:
+For V3 pools, **accurate calculations require the position's tick range** (tickLower and tickUpper). The script supports both ERC20 LP tokens and NFT positions (ERC721).
+
+**V3 LP Token Types:**
+- **ERC20 LP Tokens**: Fungible tokens representing LP positions (e.g., wrapped positions)
+- **NFT Positions**: Non-fungible tokens (ERC721) - each position is unique
+
+The script tries multiple methods to get position information:
 
 1. **Provided tick range** (most accurate): Set `TICK_LOWER` and `TICK_UPPER` environment variables
 2. **NFT Position Manager**: If LP token is an NFT, provide `POSITION_NFT_ID` and `POSITION_MANAGER`
 3. **Wrapper contract**: Automatically queries `lowerTick()`/`upperTick()` or `tickLower()`/`tickUpper()` from LP token wrapper
 4. **Wrapper reserves**: Falls back to `getReserves()`, `totalAssets()`, or `getTotalAmounts()` if tick range unavailable
+
+**For NFT Positions:**
+- Set `POSITION_NFT_ID` to the NFT token ID
+- Set `POSITION_MANAGER` to the position manager contract address (or use `LP_TOKEN` as the manager address)
+- The script will automatically detect it's an NFT and calculate amounts for that specific NFT
 
 The script calculates token amounts using Uniswap V3 liquidity math with the exact tick range.
 
@@ -173,18 +184,65 @@ console.log(`Token B value: ${formatPrice(lpPrice.breakdown.tokenB.value)}`);
 
 ## Testing
 
-A test script is included in the `tests/` folder to test with a real Kodiak Island on Berachain:
+Test scripts are included in the `tests/` folder:
+
+### Kodiak Island Test
 
 ```bash
 npm run test
 ```
 
-This will test the calculation with:
+Tests with a real Kodiak Island on Berachain:
 - LP Token: `0x4a254b11810b8ebb63c5468e438fc561cb1bb1da` (Kodiak Island)
 - Pool: `0x1127f801cb3ab7bdf8923272949aa7dba94b5805`
 - Chain: Berachain (80094)
 
-The test includes an example LP price calculation. You can modify `tests/test-kodiak.ts` to test with your own addresses.
+### Uniswap V3 Pool Test
+
+```bash
+# With ERC20 wrapper
+LP_TOKEN=0x... npm run test:v3
+
+# With NFT position
+POSITION_NFT_ID=123 npm run test:v3
+```
+
+Tests with the famous WETH/USDC pool on Ethereum mainnet:
+- Pool: `0x88e6A0c2dDD26FEEb64F039a2c41296FcB3f5640` (WETH/USDC 0.05% fee tier)
+- WETH: `0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2`
+- USDC: `0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48`
+
+### Finding V3 Positions
+
+**Why can't we get the position from just the pool address?**
+
+A V3 pool can have **thousands of different positions**, each with:
+- Different tick ranges (price ranges)
+- Different owners
+- Different liquidity amounts
+
+The pool address alone doesn't tell us **which specific position** you want to analyze.
+
+**Helper script to find positions:**
+
+```bash
+# Find NFT positions for a specific owner
+npm run find:v3 <pool_address> <owner_address>
+
+# Example: Find your positions in WETH/USDC pool
+npm run find:v3 0x88e6A0c2dDD26FEEb64F039a2c41296FcB3f5640 0xYourAddress
+```
+
+**How to get wrapper contract address:**
+- Wrapper contracts are deployed by protocols like Arrakis Finance, Gamma, etc.
+- Check the protocol's interface or documentation
+- Or use the helper script to discover them
+
+**How to get NFT position ID:**
+- Check Uniswap interface - your positions show the NFT token ID
+- Or use the helper script: `npm run find:v3 <pool> <your_address>`
+
+You can modify the test files to use your own addresses.
 
 ## Notes
 
